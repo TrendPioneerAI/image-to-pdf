@@ -37,6 +37,7 @@ namespace LocalImageToPdf
         private Label _jpegQualityLabel;
         private NumericUpDown _jpegQuality;
         private TextBox _outputPathBox;
+        private ComboBox _folderModeCombo;
         private ComboBox _namingModeCombo;
         private Label _customNameLabel;
         private TextBox _customNameBox;
@@ -324,17 +325,23 @@ namespace LocalImageToPdf
             panel.Controls.Add(_outputPathBox);
             panel.Controls.Add(browse);
 
-            panel.Controls.Add(FieldLabel("命名方式", 134));
-            _namingModeCombo = MakeCombo(new[] { "默认（使用 PDF 名称）", "自定义" }, 118, 127, 232);
+            panel.Controls.Add(FieldLabel("输出结构", 135));
+            _folderModeCombo = MakeCombo(new[] { "全部放到同一文件夹", "按 PDF 分文件夹" }, 118, 128, 232);
+            _folderModeCombo.AccessibleName = "输出结构";
+            _folderModeCombo.SelectedIndex = 1;
+            panel.Controls.Add(_folderModeCombo);
+
+            panel.Controls.Add(FieldLabel("命名方式", 183));
+            _namingModeCombo = MakeCombo(new[] { "默认（使用 PDF 名称）", "自定义" }, 118, 176, 232);
             _namingModeCombo.SelectedIndex = 0;
             _namingModeCombo.SelectedIndexChanged += delegate { UpdateNamingUi(); };
             panel.Controls.Add(_namingModeCombo);
 
-            _customNameLabel = FieldLabel("自定义名称", 177);
+            _customNameLabel = FieldLabel("自定义名称", 226);
             _customNameBox = new TextBox
             {
                 Left = 118,
-                Top = 172,
+                Top = 221,
                 Width = 232,
                 Height = 28,
                 MaxLength = 64,
@@ -347,10 +354,10 @@ namespace LocalImageToPdf
             panel.Controls.Add(new Label
             {
                 Left = 18,
-                Top = 215,
+                Top = 264,
                 AutoSize = true,
                 MaximumSize = new Size(332, 0),
-                Text = "默认：PDF名-转换后 / PDF名_第001页.png。\r\n自定义名称同时用于结果文件夹和图片；非法字符自动替换。",
+                Text = "默认图片名：PDF名_第001页.png。\r\n分文件夹时使用“PDF名-转换后”。自定义名称可替换 PDF 名。",
                 ForeColor = UiTheme.Muted,
                 Font = UiTheme.Font(8.4f, FontStyle.Regular)
             });
@@ -602,7 +609,8 @@ namespace LocalImageToPdf
                     (_formatCombo.SelectedIndex == 3 ? PdfRasterFormat.Tiff : PdfRasterFormat.Png)),
                 Dpi = _dpiCombo.SelectedIndex == 1 ? 220 : (_dpiCombo.SelectedIndex == 2 ? 300 : 150),
                 JpegQuality = (int)_jpegQuality.Value,
-                CustomBaseName = GetCustomBaseName()
+                CustomBaseName = GetCustomBaseName(),
+                FolderMode = _folderModeCombo.SelectedIndex == 0 ? BatchFolderMode.SingleFolder : BatchFolderMode.FolderPerSource
             };
             if (_namingModeCombo.SelectedIndex == 1 && String.IsNullOrWhiteSpace(options.CustomBaseName))
             {

@@ -671,6 +671,9 @@ namespace LocalImageToPdf
         private Label _batchNameLabel;
         private TextBox _batchNameBox;
         private Button _applyBatchButton;
+        private Label _folderModeLabel;
+        private ComboBox _folderModeCombo;
+        private Label _outputNote;
         private Button _exportButton;
         private Button _cancelButton;
         private PageOrientation _orientation = PageOrientation.Portrait;
@@ -975,6 +978,11 @@ namespace LocalImageToPdf
         private Control BuildOutputSection()
         {
             Panel panel = SectionPanel(400, 500);
+            panel.AutoSize = true;
+            panel.AutoSizeMode = AutoSizeMode.GrowAndShrink;
+            panel.MinimumSize = new Size(400, 500);
+            panel.MaximumSize = new Size(400, 0);
+            panel.Padding = new Padding(0, 0, 0, 18);
             panel.Controls.Add(SectionTitle("输出", 12));
             panel.Controls.Add(FieldLabel("输出质量", 58));
             _qualityCombo = MakeCombo(new[]
@@ -1035,17 +1043,24 @@ namespace LocalImageToPdf
             panel.Controls.Add(_batchNameBox);
             panel.Controls.Add(_applyBatchButton);
 
-            Label outputNote = new Label
+            _folderModeLabel = FieldLabel("输出结构", 325);
+            _folderModeCombo = MakeCombo(new[] { "全部放到同一文件夹", "按图片分文件夹" }, 136, 321, 250);
+            _folderModeCombo.AccessibleName = "输出结构";
+            _folderModeCombo.SelectedIndex = 0;
+            panel.Controls.Add(_folderModeLabel);
+            panel.Controls.Add(_folderModeCombo);
+
+            _outputNote = new Label
             {
                 Left = 20,
                 Top = 326,
-                Width = 366,
-                Height = 84,
+                AutoSize = true,
+                MaximumSize = new Size(366, 0),
                 Text = "自动生成的文件不会覆盖已有文件；同名时会追加“(2)”“(3)”。\r\n\r\n一图一个 PDF 可在每张卡片中分别修改文件名。",
                 ForeColor = UiTheme.Muted,
                 Font = UiTheme.Font(8.5f, FontStyle.Regular)
             };
-            panel.Controls.Add(outputNote);
+            panel.Controls.Add(_outputNote);
             return panel;
         }
 
@@ -1241,6 +1256,10 @@ namespace LocalImageToPdf
             bool separate = _exportMode == ExportMode.Separate;
             _mergeNameLabel.Visible = _mergeNameBox.Visible = !separate;
             _batchNameLabel.Visible = _batchNameBox.Visible = _applyBatchButton.Visible = separate;
+            _folderModeLabel.Visible = _folderModeCombo.Visible = separate;
+            _outputNote.Top = separate
+                ? Math.Max(_folderModeLabel.Bottom, _folderModeCombo.Bottom) + ScaleLogical(14)
+                : Math.Max(_mergeNameBox.Bottom, _applyBatchButton.Bottom) + ScaleLogical(22);
             if (String.IsNullOrWhiteSpace(_outputPathBox.Text))
             {
                 string directory = String.IsNullOrWhiteSpace(_settings.LastOutputDirectory) ? Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments) : _settings.LastOutputDirectory;
@@ -1718,7 +1737,8 @@ namespace LocalImageToPdf
                 Mode = _exportMode,
                 BaseName = GetMergeBaseName(),
                 Watermark = watermark,
-                TargetMode = _targetMode
+                TargetMode = _targetMode,
+                FolderMode = _folderModeCombo.SelectedIndex == 1 ? BatchFolderMode.FolderPerSource : BatchFolderMode.SingleFolder
             };
             List<ImageSnapshot> snapshots = _items.Select(delegate (ImageItem item)
             {

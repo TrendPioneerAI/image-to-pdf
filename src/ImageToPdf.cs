@@ -164,6 +164,7 @@ namespace LocalImageToPdf
         public string BaseName { get; set; }
         public WatermarkOptions Watermark { get; set; }
         public OutputTargetMode TargetMode { get; set; }
+        public BatchFolderMode FolderMode { get; set; }
     }
 
     internal sealed class WatermarkOptions

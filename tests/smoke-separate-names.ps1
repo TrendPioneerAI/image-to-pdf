@@ -23,8 +23,8 @@ for ($index = 0; $index -lt $files.Count; $index++) {
 $options = [Activator]::CreateInstance($optionsType)
 $optionsType.GetProperty('Quality').SetValue($options, [Enum]::Parse($qualityType, 'Print'), $null)
 $optionsType.GetProperty('Mode').SetValue($options, [Enum]::Parse($modeType, 'Separate'), $null)
-$outDir = Join-Path (Join-Path $testRoot 'out') 'separate-names'
-if (Test-Path -LiteralPath $outDir) { Remove-Item -LiteralPath $outDir -Recurse -Force }
+$testOutput = Join-Path (Join-Path $testRoot 'out') ('separate-names-' + [Guid]::NewGuid().ToString('N'))
+$outDir = Join-Path $testOutput 'single-folder'
 New-Item -ItemType Directory -Force -Path $outDir | Out-Null
 $method = $exporterType.GetMethod('ExportSeparate', [Reflection.BindingFlags] 'Public,NonPublic,Static')
 $invokeArgs = New-Object object[] 5
@@ -40,3 +40,25 @@ if ((Compare-Object -ReferenceObject $expected -DifferenceObject $actual).Count 
     throw ('Unexpected output names: ' + ($actual -join ', '))
 }
 Write-Host ('Separate naming complete: ' + ($actual -join ', '))
+
+$bySourceDir = Join-Path $testOutput 'per-image'
+$convertedSuffix = '-' + [char]0x8f6c + [char]0x6362 + [char]0x540e
+$existingFolder = Join-Path $bySourceDir ($names[0] + $convertedSuffix)
+New-Item -ItemType Directory -Force -Path $existingFolder | Out-Null
+$existingPdf = Join-Path $existingFolder ($names[0] + '.pdf')
+Copy-Item -LiteralPath (Join-Path $outDir '同名.pdf') -Destination $existingPdf
+$originalHash = (Get-FileHash -LiteralPath $existingPdf).Hash
+$options.FolderMode = 'FolderPerSource'
+$invokeArgs[0] = [string]$bySourceDir
+$method.Invoke($null, $invokeArgs)
+$nestedExpected = @(
+    (Join-Path ($names[0] + $convertedSuffix + '(2)') ($names[0] + '.pdf')),
+    (Join-Path ($names[1] + $convertedSuffix + '(3)') ($names[1] + '.pdf')),
+    (Join-Path ('合同_2026' + $convertedSuffix) '合同_2026.pdf')
+)
+foreach ($name in $nestedExpected) {
+    if (-not (Test-Path -LiteralPath (Join-Path $bySourceDir $name) -PathType Leaf)) { throw "Missing per-image output: $name" }
+}
+if (@(Get-ChildItem -LiteralPath $bySourceDir -File).Count -ne 0) { throw 'Per-image mode wrote files directly into the output root.' }
+if ((Get-FileHash -LiteralPath $existingPdf).Hash -ne $originalHash) { throw 'Per-image export changed an existing PDF.' }
+Write-Host 'Folder routing complete: shared and per-image modes passed.'

@@ -138,6 +138,15 @@ function Test-ScaledLayout([Windows.Forms.Form]$form, [int]$dpi, [int]$logicalWi
     Assert-ChildrenInside $footer "$($form.GetType().Name) footer at $dpi DPI"
     Assert-NoOverlap $footer "$($form.GetType().Name) footer at $dpi DPI"
     Assert-ContentLayout $content "$($form.GetType().Name) content at $dpi DPI ($targetWidth x $targetHeight)"
+    if ($form.GetType().Name -eq 'MainForm') {
+        $folderMode = [Windows.Forms.ComboBox]$form.GetType().GetField('_folderModeCombo', $script:flags).GetValue($form)
+        if ($folderMode.Visible -or $folderMode.SelectedIndex -ne 0) { throw 'Image export must hide the folder selector in merge mode and default to a shared folder.' }
+        $separateMode = $script:assembly.GetType('LocalImageToPdf.ExportMode', $true)
+        $form.GetType().GetMethod('SetExportMode', $script:flags).Invoke($form, @([Enum]::Parse($separateMode, 'Separate')))
+        [Windows.Forms.Application]::DoEvents()
+        if (-not $folderMode.Visible -or $folderMode.Items.Count -ne 2) { throw 'Image export must show both folder options in separate mode.' }
+        Assert-ContentLayout $content "ImageToPdf separate output at $dpi DPI ($targetWidth x $targetHeight)"
+    }
 }
 
 $mainDesign = New-MainForm
@@ -181,6 +190,9 @@ foreach ($workArea in $compactWorkAreas) {
 $largeTextPdf = New-PdfForm
 try { Test-ScaledLayout $largeTextPdf 192 940 640 1880 1000 $true }
 finally { $largeTextPdf.Close(); $largeTextPdf.Dispose() }
+$largeTextImages = New-MainForm
+try { Test-ScaledLayout $largeTextImages 192 1080 700 1880 1000 $true }
+finally { $largeTextImages.Close(); $largeTextImages.Dispose() }
 
 [pscustomobject]@{
     Result = 'PASS'
@@ -189,5 +201,5 @@ finally { $largeTextPdf.Close(); $largeTextPdf.Dispose() }
     CompactWorkAreas = ($compactWorkAreas | ForEach-Object { "$($_.Width)x$($_.Height)@$([int]($_.Dpi * 100 / 96))%" }) -join ', '
     Layout = 'v1.2.0 left/right structure preserved'
     DialogsUnchanged = $dialogNames.Count
-    LargeTextMetricsChecks = 1
+    LargeTextMetricsChecks = 2
 }

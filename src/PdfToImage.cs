@@ -25,12 +25,18 @@ namespace LocalImageToPdf
 
     internal sealed class PdfImageExportOptions
     {
+        public PdfImageExportOptions()
+        {
+            FolderMode = BatchFolderMode.FolderPerSource;
+        }
+
         public string OutputDirectory { get; set; }
         public string PageRange { get; set; }
         public PdfRasterFormat Format { get; set; }
         public int Dpi { get; set; }
         public int JpegQuality { get; set; }
         public string CustomBaseName { get; set; }
+        public BatchFolderMode FolderMode { get; set; }
     }
 
     internal sealed class PdfImageProgress
@@ -114,7 +120,7 @@ namespace LocalImageToPdf
             foreach (RenderPlan plan in plans)
             {
                 token.ThrowIfCancellationRequested();
-                string planOutputDirectory = null;
+                string createdDirectory = null;
                 try
                 {
                     PdfDocument document = plan.Document;
@@ -123,7 +129,9 @@ namespace LocalImageToPdf
                     string baseName = String.IsNullOrWhiteSpace(options.CustomBaseName)
                         ? sourceBaseName
                         : SanitizeFileName(options.CustomBaseName);
-                    planOutputDirectory = CreateUniqueDirectory(options.OutputDirectory, baseName + "-转换后");
+                    if (options.FolderMode == BatchFolderMode.FolderPerSource)
+                        createdDirectory = ExportFolders.CreateUnique(options.OutputDirectory, baseName + "-转换后");
+                    string planOutputDirectory = createdDirectory ?? options.OutputDirectory;
                     int digits = Math.Max(3, plan.PageCount.ToString(CultureInfo.InvariantCulture).Length);
 
                     int workerCount = Environment.ProcessorCount >= 4 ? 2 : 1;
@@ -131,15 +139,17 @@ namespace LocalImageToPdf
                     {
                         token.ThrowIfCancellationRequested();
                         List<PageWork> batch = new List<PageWork>();
+                        Exception batchFailure = null;
                         int batchEnd = Math.Min(plan.PageIndexes.Count, batchStart + workerCount);
                         for (int batchIndex = batchStart; batchIndex < batchEnd; batchIndex++)
                         {
                             int pageIndex = plan.PageIndexes[batchIndex];
-                            PdfPage page = document.GetPage((uint)pageIndex);
+                            PdfPage page = null;
                             uint width;
                             uint height;
                             try
                             {
+                                page = document.GetPage((uint)pageIndex);
                                 GetRenderDimensions(page, options.Dpi, out width, out height);
                                 string extension = GetFileExtension(options.Format);
                                 string pageName = baseName + "_第" + (pageIndex + 1).ToString("D" + digits.ToString(CultureInfo.InvariantCulture), CultureInfo.InvariantCulture) + "页" + extension;
@@ -153,17 +163,17 @@ namespace LocalImageToPdf
                                 });
                                 batch.Add(work);
                             }
-                            catch
+                            catch (Exception error)
                             {
-                                page.Dispose();
-                                throw;
+                                if (page != null) page.Dispose();
+                                batchFailure = error;
+                                break;
                             }
                         }
 
                         try { Task.WaitAll(batch.Select(delegate (PageWork item) { return item.RenderTask; }).ToArray()); }
                         catch (AggregateException) { }
 
-                        Exception batchFailure = null;
                         bool batchCanceled = token.IsCancellationRequested;
                         foreach (PageWork work in batch)
                         {
@@ -206,13 +216,13 @@ namespace LocalImageToPdf
                 catch (OperationCanceledException)
                 {
                     plan.Document = null;
-                    TryDeleteEmptyDirectory(planOutputDirectory);
+                    ExportFolders.TryDeleteEmpty(createdDirectory);
                     throw;
                 }
                 catch (Exception error)
                 {
                     plan.Document = null;
-                    TryDeleteEmptyDirectory(planOutputDirectory);
+                    ExportFolders.TryDeleteEmpty(createdDirectory);
                     result.Failures.Add(new PdfImageFailure { SourcePath = plan.Path, Message = FriendlyError(error) });
                 }
             }
@@ -453,34 +463,15 @@ namespace LocalImageToPdf
         private static string GetUniquePath(string directory, string fileName)
         {
             string first = System.IO.Path.Combine(directory, fileName);
-            if (!File.Exists(first)) return first;
+            if (!File.Exists(first) && !Directory.Exists(first)) return first;
             string baseName = System.IO.Path.GetFileNameWithoutExtension(fileName);
             string extension = System.IO.Path.GetExtension(fileName);
             for (int index = 2; index < Int32.MaxValue; index++)
             {
                 string candidate = System.IO.Path.Combine(directory, baseName + "(" + index.ToString(CultureInfo.InvariantCulture) + ")" + extension);
-                if (!File.Exists(candidate)) return candidate;
+                if (!File.Exists(candidate) && !Directory.Exists(candidate)) return candidate;
             }
             throw new IOException("无法生成不重复的输出文件名。");
-        }
-
-        private static string CreateUniqueDirectory(string parentDirectory, string folderName)
-        {
-            string first = System.IO.Path.Combine(parentDirectory, folderName);
-            if (!Directory.Exists(first) && !File.Exists(first))
-            {
-                Directory.CreateDirectory(first);
-                return first;
-            }
-
-            for (int index = 2; index < Int32.MaxValue; index++)
-            {
-                string candidate = System.IO.Path.Combine(parentDirectory, folderName + "(" + index.ToString(CultureInfo.InvariantCulture) + ")");
-                if (Directory.Exists(candidate) || File.Exists(candidate)) continue;
-                Directory.CreateDirectory(candidate);
-                return candidate;
-            }
-            throw new IOException("无法生成不重复的输出文件夹名称。");
         }
 
         private static string SanitizeFileName(string value)
@@ -506,15 +497,6 @@ namespace LocalImageToPdf
             catch { }
         }
 
-        private static void TryDeleteEmptyDirectory(string path)
-        {
-            try
-            {
-                if (!String.IsNullOrWhiteSpace(path) && Directory.Exists(path) && !Directory.EnumerateFileSystemEntries(path).Any())
-                    Directory.Delete(path, false);
-            }
-            catch { }
-        }
     }
 
     internal static class PdfToImageCommandLine

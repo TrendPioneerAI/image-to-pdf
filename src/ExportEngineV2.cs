@@ -713,6 +713,36 @@ namespace LocalImageToPdf
         }
     }
 
+    internal enum BatchFolderMode
+    {
+        SingleFolder,
+        FolderPerSource
+    }
+
+    internal static class ExportFolders
+    {
+        public static string CreateUnique(string parentDirectory, string name)
+        {
+            string candidate = Path.Combine(parentDirectory, name);
+            int index = 2;
+            while (Directory.Exists(candidate) || File.Exists(candidate))
+            {
+                candidate = Path.Combine(parentDirectory, name + "(" + index.ToString(CultureInfo.InvariantCulture) + ")");
+                index++;
+            }
+            Directory.CreateDirectory(candidate);
+            return candidate;
+        }
+
+        public static void TryDeleteEmpty(string path)
+        {
+            if (path == null) return;
+            try { Directory.Delete(path, false); }
+            catch (IOException) { }
+            catch (UnauthorizedAccessException) { }
+        }
+    }
+
     internal static class PdfExporter
     {
         public static void ExportMerged(string targetPath, IList<ImageSnapshot> items, ExportOptions options, Action<int> progress, CancellationToken token)
@@ -748,10 +778,15 @@ namespace LocalImageToPdf
                 string requested = items[index].OutputName;
                 if (String.IsNullOrWhiteSpace(requested)) requested = Path.GetFileNameWithoutExtension(items[index].Path);
                 if (requested.EndsWith(".pdf", StringComparison.OrdinalIgnoreCase)) requested = requested.Substring(0, requested.Length - 4);
-                string targetPath = GetUniquePath(folder, SanitizeFileName(requested.Trim()) + ".pdf");
-                string temporaryPath = targetPath + ".tmp-" + Guid.NewGuid().ToString("N");
+                string baseName = SanitizeFileName(requested.Trim());
+                string createdDirectory = null;
+                string temporaryPath = null;
                 try
                 {
+                    if (options.FolderMode == BatchFolderMode.FolderPerSource)
+                        createdDirectory = ExportFolders.CreateUnique(folder, baseName + "-转换后");
+                    string targetPath = GetUniquePath(createdDirectory ?? folder, baseName + ".pdf");
+                    temporaryPath = targetPath + ".tmp-" + Guid.NewGuid().ToString("N");
                     using (PdfWriterV2 writer = new PdfWriterV2(temporaryPath, options.Watermark))
                     {
                         writer.AddPage(page, 1);
@@ -762,6 +797,7 @@ namespace LocalImageToPdf
                 catch
                 {
                     TryDelete(temporaryPath);
+                    ExportFolders.TryDeleteEmpty(createdDirectory);
                     throw;
                 }
                 if (progress != null) progress((index + 1) * 100 / items.Count);
@@ -771,11 +807,10 @@ namespace LocalImageToPdf
         public static string GetUniquePath(string folder, string fileName)
         {
             string candidate = Path.Combine(folder, fileName);
-            if (!File.Exists(candidate)) return candidate;
             string stem = Path.GetFileNameWithoutExtension(fileName);
             string extension = Path.GetExtension(fileName);
             int index = 2;
-            while (File.Exists(candidate))
+            while (File.Exists(candidate) || Directory.Exists(candidate))
             {
                 candidate = Path.Combine(folder, stem + " (" + index.ToString(CultureInfo.InvariantCulture) + ")" + extension);
                 index++;
